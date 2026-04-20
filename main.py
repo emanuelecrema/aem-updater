@@ -3,14 +3,17 @@ from cli.commands import run_cli
 
 def main() -> int:
     ctx = build_app_context()
+    ctx.logger.info("Starting AEM Release Checker application")
 
     try:
-        return run_cli(ctx)
+        exit_code = run_cli(ctx)
+        ctx.logger.info("Application terminated with exit code %s", exit_code)
+        return exit_code
     except KeyboardInterrupt:
-        ctx.logger.warning("Esecuzione interrotta dall'utente.")
+        ctx.logger.warning("Manual interruption received.")
         return 130
     except Exception as exc:
-        ctx.logger.exception("Errore non gestito: %s", exc)
+        ctx.logger.exception("Fatal error: %s", exc)
         return 1
 
 if __name__ == "__main__":
