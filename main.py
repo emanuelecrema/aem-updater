@@ -1,12 +1,12 @@
 from context import build_app_context
-from cli.commands import run_cli
+from gui.app import launch_gui
 
 def main() -> int:
     ctx = build_app_context()
-    ctx.logger.info("Starting AEM Release Checker application")
+    ctx.logger.info("Starting AEM Updater GUI application")
 
     try:
-        exit_code = run_cli(ctx)
+        exit_code = launch_gui(ctx)
         ctx.logger.info("Application terminated with exit code %s", exit_code)
         return exit_code
     except KeyboardInterrupt:
