@@ -603,7 +603,7 @@ class InstancesDashboard(ctk.CTk):
         )
         cancel_button.grid(row=4, column=3, sticky="e", padx=(8, 14), pady=(18, 14))
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
-        self.after(0, lambda: self._activate_modal_dialog(dialog, name_entry))
+        self.after(100, lambda: self._activate_modal_dialog(dialog, name_entry))
 
     def _activate_modal_dialog(self, dialog: ctk.CTkToplevel, focus_widget: tk.Widget) -> None:
         if not dialog.winfo_exists():
@@ -613,12 +613,12 @@ class InstancesDashboard(ctk.CTk):
         try:
             dialog.wait_visibility()
         except tk.TclError:
-            return
+            pass  # On Windows, CTkToplevel may briefly hide/show during init; continue anyway
 
         try:
             dialog.grab_set()
         except tk.TclError:
-            return
+            pass  # grab_set may fail if window is not yet fully mapped; non-fatal
 
         dialog.focus_force()
         focus_widget.focus_set()
