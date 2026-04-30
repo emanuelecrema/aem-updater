@@ -3,7 +3,7 @@ import shutil
 import tkinter as tk
 import threading
 import time
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
@@ -16,6 +16,7 @@ class InstancesDashboard(ctk.CTk):
         super().__init__()
         self._ctx = ctx
         self._instances_file = instances_file or ctx.config.instances_file_path
+        self._instances_repo = InstancesConfigRepository(self._instances_file)
         self._rows_by_id: dict[str, dict[str, str]] = {}
         self._instances_by_id: dict[str, AemInstance] = {}
         self._download_popup: ctk.CTkToplevel | None = None
@@ -37,6 +38,7 @@ class InstancesDashboard(ctk.CTk):
         ctk.set_appearance_mode("system")
         ctk.set_default_color_theme("green")
 
+        self._build_menu()
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
@@ -46,6 +48,32 @@ class InstancesDashboard(ctk.CTk):
         self._load_latest_verified_version()
         self._load_instances()
         self.after(200, self._check_latest_verified_version)
+
+    def _build_menu(self) -> None:
+        menubar = tk.Menu(self)
+        file_menu = tk.Menu(menubar, tearoff=0)
+        file_menu.add_command(label="Add instance", command=self._open_add_instance_dialog)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=self._exit_application)
+        menubar.add_cascade(label="File", menu=file_menu)
+        self.configure(menu=menubar)
+
+        self.bind_all("<Control-n>", lambda _event: self._open_add_instance_dialog())
+        self.bind_all("<Control-q>", lambda _event: self._exit_application())
+
+    def _exit_application(self) -> None:
+        if self._is_updating_instance:
+            should_exit = messagebox.askyesno(
+                title="Exit",
+                message=(
+                    "An update is currently running. "
+                    "Are you sure you want to exit the application?"
+                ),
+                parent=self,
+            )
+            if not should_exit:
+                return
+        self.destroy()
 
     def _build_header(self) -> None:
         header = ctk.CTkFrame(self, corner_radius=18)
@@ -376,8 +404,7 @@ class InstancesDashboard(ctk.CTk):
         )
 
         try:
-            repo = InstancesConfigRepository(self._instances_file)
-            instances = repo.load()
+            instances = self._instances_repo.load()
         except Exception as exc:
             self._summary_label.configure(text="Load failed")
             self._set_detail_values(
@@ -433,6 +460,180 @@ class InstancesDashboard(ctk.CTk):
                 updated="Unknown",
             )
             self._update_instance_button.configure(state="disabled")
+
+    def _open_add_instance_dialog(self) -> None:
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Add AEM Instance")
+        dialog.geometry("700x250")
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        dialog.lift()
+
+        frame = ctk.CTkFrame(dialog, corner_radius=14)
+        frame.pack(fill="both", expand=True, padx=14, pady=14)
+        frame.grid_columnconfigure(1, weight=1)
+
+        title = ctk.CTkLabel(
+            frame,
+            text="Add a new instance",
+            font=ctk.CTkFont(size=18, weight="bold"),
+        )
+        title.grid(row=0, column=0, columnspan=4, sticky="w", padx=14, pady=(14, 10))
+
+        name_var = tk.StringVar()
+        path_var = tk.StringVar()
+
+        name_label = ctk.CTkLabel(frame, text="Name (optional)")
+        name_label.grid(row=1, column=0, sticky="w", padx=14, pady=(0, 6))
+
+        name_entry = ctk.CTkEntry(
+            frame,
+            textvariable=name_var,
+            placeholder_text="Example: local-author",
+            width=420,
+        )
+        name_entry.grid(row=1, column=1, columnspan=3, sticky="ew", padx=(0, 14), pady=(0, 6))
+
+        path_label = ctk.CTkLabel(frame, text="Path")
+        path_label.grid(row=2, column=0, sticky="w", padx=14, pady=(0, 6))
+
+        path_entry = ctk.CTkEntry(
+            frame,
+            textvariable=path_var,
+            placeholder_text="Select a quickstart .jar or an instance folder",
+        )
+        path_entry.grid(row=2, column=1, columnspan=3, sticky="ew", padx=(0, 14), pady=(0, 6))
+
+        def browse_jar() -> None:
+            selected = filedialog.askopenfilename(
+                parent=dialog,
+                title="Select AEM quickstart JAR",
+                filetypes=[("JAR files", "*.jar"), ("All files", "*.*")],
+            )
+            if selected:
+                path_var.set(selected)
+
+        def browse_folder() -> None:
+            selected = filedialog.askdirectory(
+                parent=dialog,
+                title="Select AEM instance folder",
+            )
+            if selected:
+                path_var.set(selected)
+
+        browse_jar_button = ctk.CTkButton(
+            frame,
+            text="Browse JAR",
+            command=browse_jar,
+            width=110,
+        )
+        browse_jar_button.grid(row=3, column=1, sticky="w", padx=(0, 8), pady=(6, 0))
+
+        browse_folder_button = ctk.CTkButton(
+            frame,
+            text="Browse folder",
+            command=browse_folder,
+            width=120,
+        )
+        browse_folder_button.grid(row=3, column=2, sticky="w", pady=(6, 0))
+
+        def save_instance() -> None:
+            raw_path = path_var.get().strip()
+            if not raw_path:
+                messagebox.showerror(
+                    title="Missing path",
+                    message="Please select an instance path.",
+                    parent=dialog,
+                )
+                return
+
+            candidate = Path(raw_path).expanduser()
+            if not candidate.exists():
+                messagebox.showerror(
+                    title="Path not found",
+                    message=f"The path does not exist:\n{candidate}",
+                    parent=dialog,
+                )
+                return
+
+            if not candidate.is_file() and not candidate.is_dir():
+                messagebox.showerror(
+                    title="Invalid path",
+                    message="Select a file or a directory.",
+                    parent=dialog,
+                )
+                return
+
+            instance_name = name_var.get().strip() or None
+            instance = AemInstance(path=str(candidate.resolve()), name=instance_name)
+
+            try:
+                added = self._instances_repo.add_instance(instance)
+            except Exception as exc:
+                messagebox.showerror(
+                    title="Save failed",
+                    message=f"Could not save instance:\n{exc}",
+                    parent=dialog,
+                )
+                return
+
+            dialog.destroy()
+            if not added:
+                messagebox.showinfo(
+                    title="Already configured",
+                    message="An instance with the same path is already configured.",
+                    parent=self,
+                )
+                return
+
+            self._load_instances()
+            self._select_instance_by_path(str(candidate.resolve()))
+            self._set_detail_hint_text("Instance added successfully.")
+
+        save_button = ctk.CTkButton(frame, text="Add", command=save_instance, width=90)
+        save_button.grid(row=4, column=2, sticky="e", pady=(18, 14))
+
+        cancel_button = ctk.CTkButton(
+            frame,
+            text="Cancel",
+            command=dialog.destroy,
+            width=90,
+            fg_color=("#cbd5e1", "#334155"),
+            text_color=("#0f172a", "#f8fafc"),
+        )
+        cancel_button.grid(row=4, column=3, sticky="e", padx=(8, 14), pady=(18, 14))
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        self.after(0, lambda: self._activate_modal_dialog(dialog, name_entry))
+
+    def _activate_modal_dialog(self, dialog: ctk.CTkToplevel, focus_widget: tk.Widget) -> None:
+        if not dialog.winfo_exists():
+            return
+
+        dialog.update_idletasks()
+        try:
+            dialog.wait_visibility()
+        except tk.TclError:
+            return
+
+        try:
+            dialog.grab_set()
+        except tk.TclError:
+            return
+
+        dialog.focus_force()
+        focus_widget.focus_set()
+
+    def _select_instance_by_path(self, selected_path: str) -> None:
+        target = str(Path(selected_path).expanduser().resolve())
+        for item_id, row in self._rows_by_id.items():
+            row_path = str(Path(row.get("path", "")).expanduser().resolve())
+            if row_path != target:
+                continue
+            self._tree.selection_set(item_id)
+            self._tree.focus(item_id)
+            self._tree.see(item_id)
+            self._handle_selection(None)
+            return
 
     def _handle_selection(self, _event) -> None:
         selected = self._tree.selection()

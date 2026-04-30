@@ -5,9 +5,10 @@ A modern desktop application to manage Adobe Experience Manager (AEM) instances 
 ## Features
 
 - **Graphical dashboard** to view all your AEM instances
+- **File menu** with `Add instance` and `Exit`
 - **Automatic version checking** for available AEM releases
 - **Download and update** instances directly from the interface
-- **Configuration management** via JSON file
+- **Configuration management** via `instances.json` (GUI + JSON)
 - **Progress monitoring** with download progress bar
 
 ## Prerequisites
@@ -36,22 +37,28 @@ This will launch the desktop GUI application.
 
 ### Instances File (`instances.json`)
 
-Create an `instances.json` file in the project directory to configure your AEM instances:
+The application reads and writes `instances.json` as a JSON array of instances.
+
+You can still edit the file manually, but you can now also add instances from the GUI via `File > Add instance`.
+
+Example:
 
 ```json
-{
-  "instances": [
+[
     {
-      "path": "~/path/to/aem/instance",
-      "name": "Development Instance"
+        "path": "~/path/to/aem/instance/aem-sdk-quickstart.jar",
+        "name": "Development Instance"
     },
     {
-      "path": "~/path/to/another/aem",
-      "name": "Testing Instance"
+        "path": "~/path/to/another/aem/instance-folder"
     }
-  ]
-}
+]
 ```
+
+Notes:
+
+- `path` can be either a quickstart `.jar` file or an instance folder.
+- `name` is optional.
 
 ### Environment Variables
 
@@ -88,10 +95,11 @@ aem-updater/
 
 ## Usage
 
-1. **Add instances**: Configure the `instances.json` file with paths to your AEM instances
+1. **Add instances**: Use `File > Add instance` (or edit `instances.json` manually)
 2. **Load instances**: The application automatically loads instances on startup
 3. **Check updates**: Click "Check AEM" to verify available versions
-4. **Download and update**: Select an instance and download/install the desired update
+4. **Download and update**: Select an instance and run the update flow
+5. **Exit application**: Use `File > Exit`
 
 ## Dependencies
 
