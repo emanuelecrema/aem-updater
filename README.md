@@ -11,27 +11,65 @@ A modern desktop application to manage Adobe Experience Manager (AEM) instances 
 - **Configuration management** via `instances.json` (GUI + JSON)
 - **Progress monitoring** with download progress bar
 
-## Prerequisites
+## Distribution (End Users)
+
+If you just want to run the application without setting up Python, download the pre-built standalone executable for your platform from the [Releases](../../releases) page:
+
+| Platform | File |
+|----------|------|
+| Linux    | `aem-updater` |
+| Windows  | `aem-updater.exe` |
+
+No installation required — just download and run.
+
+> **Note on the download/update feature**: the first time you use it, the application may prompt you to install the Playwright Chromium browser. Run the following command once to enable it:
+> ```bash
+> # Linux / macOS
+> python -m playwright install chromium
+> # Windows
+> python -m playwright install chromium
+> ```
+
+---
+
+## Development Setup
+
+### Prerequisites
 
 - Python 3.8+
 - pip (Python package manager)
 
-## Installation
+### Installation
 
-1. Clone or download the project
-2. Install dependencies:
+1. Clone the repository
+2. Create a virtual environment and install dependencies:
    ```bash
+   python3 -m venv venv
+   source venv/bin/activate      # Windows: venv\Scripts\activate.bat
    pip install -r requirements.txt
    ```
 
-## Getting Started
+### Running from Source
 
-Run the application with:
 ```bash
 python main.py
 ```
 
-This will launch the desktop GUI application.
+### Building a Standalone Executable
+
+To produce a single executable for distribution, run the build script on the **target platform**:
+
+```bash
+# Linux / macOS
+./build.sh
+
+# Windows
+build.bat
+```
+
+The output will be in the `dist/` folder (`aem-updater` on Linux, `aem-updater.exe` on Windows).
+
+> PyInstaller builds are platform-specific — you must build on the OS you want to target.
 
 ## Configuration
 
