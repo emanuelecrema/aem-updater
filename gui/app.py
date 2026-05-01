@@ -849,15 +849,17 @@ class InstancesDashboard(ctk.CTk):
     # Playwright Chromium install helpers
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _is_chromium_installed() -> bool:
+    def _is_chromium_installed(self) -> bool:
         """Return True if Playwright's Chromium executable is present."""
+        previous_env, _ = self._ctx.updater_service.with_playwright_env()
         try:
             from playwright.sync_api import sync_playwright
             with sync_playwright() as pw:
                 return Path(pw.chromium.executable_path).exists()
         except Exception:
             return False
+        finally:
+            self._ctx.updater_service.restore_playwright_env(previous_env)
 
     def _ask_install_chromium(self) -> bool:
         """Ask the user whether to install Playwright Chromium. Runs on UI thread."""
@@ -990,7 +992,7 @@ class InstancesDashboard(ctk.CTk):
         self._dispatch_to_ui(self._show_chromium_install_popup)
         try:
             command: list[str]
-            env = os.environ.copy()
+            env = self._ctx.updater_service.build_playwright_env()
 
             if getattr(sys, "frozen", False):
                 # In frozen builds, sys.executable points to this app binary.
@@ -1002,13 +1004,17 @@ class InstancesDashboard(ctk.CTk):
 
                 driver_executable, driver_cli = compute_driver_executable()
                 command = [driver_executable, driver_cli, "install", "chromium"]
-                env = get_driver_env()
+                env = self._ctx.updater_service.build_playwright_env(get_driver_env())
             else:
                 command = [sys.executable, "-m", "playwright", "install", "chromium"]
 
             self._dispatch_to_ui(
                 self._append_chromium_install_output,
                 f"Running: {' '.join(command)}",
+            )
+            self._dispatch_to_ui(
+                self._append_chromium_install_output,
+                f"PLAYWRIGHT_BROWSERS_PATH={env.get('PLAYWRIGHT_BROWSERS_PATH', '')}",
             )
 
             popen_kwargs: dict[str, object] = {

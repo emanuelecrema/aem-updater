@@ -36,8 +36,35 @@ class UpdaterService:
         self._downloads_dir = Path(downloads_dir).expanduser().resolve()
         self._cache_dir = Path(aem_sdk_cache_dir).expanduser().resolve()
         self._browser_profile_dir = Path(browser_profile_dir).expanduser().resolve()
+        self._playwright_browsers_dir = self._browser_profile_dir.parent / "playwright-browsers"
         self._download_timeout_ms = max(download_timeout_seconds, 30) * 1000
         self._page_load_timeout_ms = max(page_load_timeout_seconds, 10) * 1000
+
+    def build_playwright_env(self, base_env: Optional[dict[str, str]] = None) -> dict[str, str]:
+        env = (base_env or os.environ).copy()
+        self._playwright_browsers_dir.mkdir(parents=True, exist_ok=True)
+        env["PLAYWRIGHT_BROWSERS_PATH"] = str(self._playwright_browsers_dir)
+        return env
+
+    def with_playwright_env(self) -> tuple[dict[str, Optional[str]], dict[str, str]]:
+        """
+        Apply Playwright environment overrides to process env and return
+        (previous_values, applied_values) so caller can restore safely.
+        """
+        applied = self.build_playwright_env()
+        previous = {
+            "PLAYWRIGHT_BROWSERS_PATH": os.environ.get("PLAYWRIGHT_BROWSERS_PATH"),
+        }
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = applied["PLAYWRIGHT_BROWSERS_PATH"]
+        return previous, applied
+
+    @staticmethod
+    def restore_playwright_env(previous: dict[str, Optional[str]]) -> None:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
     @property
     def software_distribution_url(self) -> str:
@@ -267,135 +294,140 @@ class UpdaterService:
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         self._browser_profile_dir.mkdir(parents=True, exist_ok=True)
 
-        with sync_playwright() as playwright:
-            try:
-                context = playwright.chromium.launch_persistent_context(
-                    user_data_dir=str(self._browser_profile_dir),
-                    headless=False,
-                    accept_downloads=True,
-                    downloads_path=str(self._downloads_dir),
-                )
-            except Exception as exc:
-                message = str(exc)
-                if "Executable doesn't exist" in message or "playwright install" in message.lower():
-                    executable_path = Path(playwright.chromium.executable_path)
-                    raise RuntimeError(
-                        "Playwright Chromium browser is missing. "
-                        "Run: python -m playwright install chromium. "
-                        f"Expected executable: {executable_path}"
-                    ) from exc
-                raise
-            try:
-                page = context.new_page()
-                logger.info(f"🌐 Navigating to {self._software_distribution_url}")
-                page.goto(self._software_distribution_url, wait_until="domcontentloaded")
-                logger.info("⏳ Waiting for content iframe...")
-
-                # The downloads table lives inside an iframe - scope all locators to it
-                frame = page.frame_locator("iframe[title='Main Content']")
-
-                logger.info(f"🔍 Looking for SDK row: {expected_prefix}")
-                row = frame.locator("tr.spectrum-Table-row", has_text=expected_prefix).first
-
+        previous_env, _ = self.with_playwright_env()
+        try:
+            with sync_playwright() as playwright:
                 try:
-                    row.wait_for(state="visible", timeout=self._page_load_timeout_ms)
-                    logger.info("✅ Row found!")
-                except TimeoutError as exc:
-                    html_content = page.content()
-                    logger.error(f"❌ Row not found. URL: {page.url}")
-                    debug_html = self._downloads_dir / "debug_page.html"
-                    debug_html.write_text(html_content, encoding="utf-8")
-                    logger.error(f"HTML snapshot saved to: {debug_html}")
-                    raise RuntimeError(
-                        f"Could not find SDK row for '{expected_prefix}'. "
-                        f"Log in and verify the table. HTML saved to: {debug_html}"
-                    ) from exc
-
-                # Click the row to open the detail dialog
-                row.click()
-                logger.info("↗️ Row clicked, waiting for detail dialog...")
-
-                dialog = frame.locator("[role='alertdialog']").first
-                dialog.wait_for(state="visible", timeout=self._page_load_timeout_ms)
-
-                eula_checkbox = dialog.locator("#checkbox-AcceptEULA")
-                eula_checkbox.wait_for(state="visible", timeout=self._page_load_timeout_ms)
-                if not eula_checkbox.is_checked():
-                    eula_checkbox.check()
-                    logger.info("✅ EULA checkbox selected")
-
-                download_button = dialog.locator(
-                    "button:has-text('Download'), a:has-text('Download')"
-                ).first
-                download_button.wait_for(state="visible", timeout=self._page_load_timeout_ms)
-
-                # Always download with an authenticated HTTP request made by the program,
-                # not by the browser download manager.
-                href = download_button.get_attribute("href")
-                if not href:
-                    link_in_dialog = dialog.locator("a[href]").first
-                    if link_in_dialog.count() > 0:
-                        href = link_in_dialog.get_attribute("href")
-
-                if not href:
-                    href = row.get_attribute("data-asset-share-asset")
-
-                if not href:
-                    raise RuntimeError(
-                        "Could not resolve a download URL from dialog or row attributes."
+                    context = playwright.chromium.launch_persistent_context(
+                        user_data_dir=str(self._browser_profile_dir),
+                        headless=False,
+                        accept_downloads=True,
+                        downloads_path=str(self._downloads_dir),
                     )
+                except Exception as exc:
+                    message = str(exc)
+                    if "Executable doesn't exist" in message or "playwright install" in message.lower():
+                        executable_path = Path(playwright.chromium.executable_path)
+                        raise RuntimeError(
+                            "Playwright Chromium browser is missing. "
+                            "Run: python -m playwright install chromium. "
+                            f"Expected executable: {executable_path}. "
+                            f"PLAYWRIGHT_BROWSERS_PATH: {self._playwright_browsers_dir}"
+                        ) from exc
+                    raise
+                try:
+                    page = context.new_page()
+                    logger.info(f"🌐 Navigating to {self._software_distribution_url}")
+                    page.goto(self._software_distribution_url, wait_until="domcontentloaded")
+                    logger.info("⏳ Waiting for content iframe...")
 
-                if href.startswith("http"):
-                    download_url = href
-                elif href.startswith("/"):
-                    download_url = "https://downloads.experiencecloud.adobe.com" + href
-                else:
-                    download_url = "https://downloads.experiencecloud.adobe.com/" + href
+                    # The downloads table lives inside an iframe - scope all locators to it
+                    frame = page.frame_locator("iframe[title='Main Content']")
 
-                logger.info(f"🔗 Downloading via HTTP request: {download_url}")
-                parsed_path = urlparse(download_url).path
-                filename = Path(parsed_path).name or f"aem-sdk-{feature_train}.{maintenance_number}.jar"
-                cache_path = self._cache_dir / filename
+                    logger.info(f"🔍 Looking for SDK row: {expected_prefix}")
+                    row = frame.locator("tr.spectrum-Table-row", has_text=expected_prefix).first
 
-                if cache_path.exists():
+                    try:
+                        row.wait_for(state="visible", timeout=self._page_load_timeout_ms)
+                        logger.info("✅ Row found!")
+                    except TimeoutError as exc:
+                        html_content = page.content()
+                        logger.error(f"❌ Row not found. URL: {page.url}")
+                        debug_html = self._downloads_dir / "debug_page.html"
+                        debug_html.write_text(html_content, encoding="utf-8")
+                        logger.error(f"HTML snapshot saved to: {debug_html}")
+                        raise RuntimeError(
+                            f"Could not find SDK row for '{expected_prefix}'. "
+                            f"Log in and verify the table. HTML saved to: {debug_html}"
+                        ) from exc
+
+                    # Click the row to open the detail dialog
+                    row.click()
+                    logger.info("↗️ Row clicked, waiting for detail dialog...")
+
+                    dialog = frame.locator("[role='alertdialog']").first
+                    dialog.wait_for(state="visible", timeout=self._page_load_timeout_ms)
+
+                    eula_checkbox = dialog.locator("#checkbox-AcceptEULA")
+                    eula_checkbox.wait_for(state="visible", timeout=self._page_load_timeout_ms)
+                    if not eula_checkbox.is_checked():
+                        eula_checkbox.check()
+                        logger.info("✅ EULA checkbox selected")
+
+                    download_button = dialog.locator(
+                        "button:has-text('Download'), a:has-text('Download')"
+                    ).first
+                    download_button.wait_for(state="visible", timeout=self._page_load_timeout_ms)
+
+                    # Always download with an authenticated HTTP request made by the program,
+                    # not by the browser download manager.
+                    href = download_button.get_attribute("href")
+                    if not href:
+                        link_in_dialog = dialog.locator("a[href]").first
+                        if link_in_dialog.count() > 0:
+                            href = link_in_dialog.get_attribute("href")
+
+                    if not href:
+                        href = row.get_attribute("data-asset-share-asset")
+
+                    if not href:
+                        raise RuntimeError(
+                            "Could not resolve a download URL from dialog or row attributes."
+                        )
+
+                    if href.startswith("http"):
+                        download_url = href
+                    elif href.startswith("/"):
+                        download_url = "https://downloads.experiencecloud.adobe.com" + href
+                    else:
+                        download_url = "https://downloads.experiencecloud.adobe.com/" + href
+
+                    logger.info(f"🔗 Downloading via HTTP request: {download_url}")
+                    parsed_path = urlparse(download_url).path
+                    filename = Path(parsed_path).name or f"aem-sdk-{feature_train}.{maintenance_number}.jar"
+                    cache_path = self._cache_dir / filename
+
+                    if cache_path.exists():
+                        jar_path = self._materialize_sdk_package(
+                            cache_path,
+                            feature_train,
+                            maintenance_number,
+                        )
+                        logger.info(f"♻️ Using cached SDK: {jar_path}")
+                        return jar_path.resolve()
+
+                    try:
+                        self._download_with_progress(
+                            context,
+                            page,
+                            download_url,
+                            cache_path,
+                            progress_callback=progress_callback,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Progressive download failed (%s), falling back to Playwright request.",
+                            exc,
+                        )
+                        response = context.request.get(download_url, timeout=self._download_timeout_ms)
+                        if not response.ok:
+                            raise RuntimeError(
+                                f"Download request failed with status {response.status}."
+                            )
+                        cache_path.write_bytes(response.body())
+
                     jar_path = self._materialize_sdk_package(
                         cache_path,
                         feature_train,
                         maintenance_number,
                     )
-                    logger.info(f"♻️ Using cached SDK: {jar_path}")
+
+                    logger.info(f"✅ Downloaded: {jar_path}")
                     return jar_path.resolve()
-
-                try:
-                    self._download_with_progress(
-                        context,
-                        page,
-                        download_url,
-                        cache_path,
-                        progress_callback=progress_callback,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "Progressive download failed (%s), falling back to Playwright request.",
-                        exc,
-                    )
-                    response = context.request.get(download_url, timeout=self._download_timeout_ms)
-                    if not response.ok:
-                        raise RuntimeError(
-                            f"Download request failed with status {response.status}."
-                        )
-                    cache_path.write_bytes(response.body())
-
-                jar_path = self._materialize_sdk_package(
-                    cache_path,
-                    feature_train,
-                    maintenance_number,
-                )
-
-                logger.info(f"✅ Downloaded: {jar_path}")
-                return jar_path.resolve()
-            finally:
-                context.close()
+                finally:
+                    context.close()
+        finally:
+            self.restore_playwright_env(previous_env)
 
     def prepare_instance_update(self, instance: AemInstance, source_jar: Path) -> Path:
         source_path = source_jar.expanduser().resolve()
