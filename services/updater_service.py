@@ -733,10 +733,15 @@ class UpdaterService:
         # also rely on port polling to detect full shutdown rather than PID
         # liveness, which only reflects the launcher process.
         if not self._is_process_alive(pid):
-            already_stopped_message = f"AEM process already stopped (PID {pid})"
-            logger.info(already_stopped_message)
-            self._emit_status(status_callback, "INFO", already_stopped_message)
+            launcher_exited_message = (
+                f"AEM launcher process already exited (PID {pid}); checking port {port}."
+            )
+            logger.info(launcher_exited_message)
+            self._emit_status(status_callback, "INFO", launcher_exited_message)
             if not self._is_port_open("127.0.0.1", port):
+                stopped_message = f"AEM instance stopped (port {port} closed)"
+                logger.info("✅ %s", stopped_message)
+                self._emit_status(status_callback, "INFO", stopped_message)
                 return
         else:
             self._terminate_pid(pid, force=False)
@@ -815,11 +820,20 @@ class UpdaterService:
         deadline = time.time() + max(timeout_seconds, 1)
         consecutive_ready_checks = 0
         min_ready_checks = 3
+        launcher_exited_logged = False
 
         while time.time() < deadline:
-            # If process is gone, initialization failed.
-            if not self._is_process_alive(pid):
-                return False
+            # On Windows/frozen environments the launcher PID may exit while
+            # the actual JVM continues in a child process. Do not fail early
+            # on PID liveness; rely on network/http readiness.
+            if not self._is_process_alive(pid) and not launcher_exited_logged:
+                message = (
+                    f"Launcher PID {pid} exited before readiness; continuing "
+                    f"to wait for AEM on {host}:{port}."
+                )
+                logger.info(message)
+                self._emit_status(status_callback, "INFO", message)
+                launcher_exited_logged = True
 
             if self._is_port_open(host, port, timeout=2) and self._is_aem_http_ready(
                 host, port, timeout=2
@@ -837,4 +851,10 @@ class UpdaterService:
 
             time.sleep(max(poll_interval_seconds, 1))
 
+        timeout_message = (
+            f"AEM readiness check timed out after {timeout_seconds} s on {host}:{port} "
+            f"(launcher PID {pid})."
+        )
+        logger.warning("⚠️ %s", timeout_message)
+        self._emit_status(status_callback, "WARNING", timeout_message)
         return False
