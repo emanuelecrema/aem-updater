@@ -1,5 +1,7 @@
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tkinter as tk
 import threading
 import time
@@ -836,6 +838,171 @@ class InstancesDashboard(ctk.CTk):
         self._update_popup_status_label = None
         self._update_popup_textbox = None
 
+    # ------------------------------------------------------------------
+    # Playwright Chromium install helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _is_chromium_installed() -> bool:
+        """Return True if Playwright's Chromium executable is present."""
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw:
+                return Path(pw.chromium.executable_path).exists()
+        except Exception:
+            return False
+
+    def _ask_install_chromium(self) -> bool:
+        """Ask the user whether to install Playwright Chromium. Runs on UI thread."""
+        return messagebox.askyesno(
+            title="Playwright Chromium not found",
+            message=(
+                "Playwright Chromium is not installed in this environment.\n\n"
+                "It is required to download the AEM SDK.\n"
+                "Do you want to install it now?"
+            ),
+            parent=self,
+        )
+
+    def _show_chromium_install_popup(self) -> None:
+        """Create the Chromium installation progress popup (UI thread)."""
+        if hasattr(self, "_chromium_install_popup") and self._chromium_install_popup is not None:
+            try:
+                if self._chromium_install_popup.winfo_exists():
+                    return
+            except Exception:
+                pass
+
+        popup = ctk.CTkToplevel(self)
+        popup.title("Install Playwright Chromium")
+        popup.geometry("640x340")
+        popup.minsize(520, 260)
+        popup.transient(self)
+        popup.lift()
+
+        frame = ctk.CTkFrame(popup, corner_radius=14)
+        frame.pack(fill="both", expand=True, padx=14, pady=14)
+        frame.grid_columnconfigure(0, weight=1)
+        frame.grid_rowconfigure(1, weight=1)
+
+        status_label = ctk.CTkLabel(
+            frame,
+            text="Downloading Chromium...",
+            anchor="w",
+            justify="left",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        )
+        status_label.grid(row=0, column=0, sticky="ew", padx=14, pady=(14, 6))
+
+        textbox = ctk.CTkTextbox(frame, wrap="word")
+        textbox.grid(row=1, column=0, sticky="nsew", padx=14, pady=(0, 10))
+        textbox.configure(state="disabled")
+
+        progress_bar = ctk.CTkProgressBar(frame, mode="indeterminate")
+        progress_bar.grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 10))
+        progress_bar.start()
+
+        self._chromium_install_popup = popup
+        self._chromium_install_status_label = status_label
+        self._chromium_install_textbox = textbox
+        self._chromium_install_progress_bar = progress_bar
+        self.update_idletasks()
+
+    def _append_chromium_install_output(self, line: str) -> None:
+        """Append a line to the Chromium install textbox (UI thread)."""
+        tb = getattr(self, "_chromium_install_textbox", None)
+        if tb is None:
+            return
+        popup = getattr(self, "_chromium_install_popup", None)
+        if popup is None or not popup.winfo_exists():
+            return
+        tb.configure(state="normal")
+        tb.insert("end", line if line.endswith("\n") else line + "\n")
+        tb.see("end")
+        tb.configure(state="disabled")
+        self.update_idletasks()
+
+    def _finish_chromium_install_popup(self, success: bool) -> None:
+        """Update the popup when install finishes (UI thread)."""
+        pb = getattr(self, "_chromium_install_progress_bar", None)
+        if pb is not None:
+            try:
+                pb.stop()
+                pb.configure(mode="determinate")
+                pb.set(1.0 if success else 0.0)
+            except Exception:
+                pass
+        lbl = getattr(self, "_chromium_install_status_label", None)
+        if lbl is not None:
+            try:
+                lbl.configure(
+                    text="Chromium installed successfully." if success
+                    else "Installation failed. Check the output."
+                )
+            except Exception:
+                pass
+        self.update_idletasks()
+
+    def _close_chromium_install_popup(self) -> None:
+        popup = getattr(self, "_chromium_install_popup", None)
+        if popup is not None:
+            try:
+                if popup.winfo_exists():
+                    popup.destroy()
+            except Exception:
+                pass
+        self._chromium_install_popup = None
+        self._chromium_install_status_label = None
+        self._chromium_install_textbox = None
+        self._chromium_install_progress_bar = None
+
+    def _install_chromium_with_progress(self) -> bool:
+        """
+        Run ``playwright install chromium`` in a subprocess, streaming output
+        to the install popup.  Must be called from a background thread.
+        Returns True on success.
+        """
+        self._dispatch_to_ui(self._show_chromium_install_popup)
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "playwright", "install", "chromium"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            for line in proc.stdout:  # type: ignore[union-attr]
+                self._dispatch_to_ui(self._append_chromium_install_output, line.rstrip())
+            proc.wait()
+            success = proc.returncode == 0
+        except Exception as exc:
+            self._dispatch_to_ui(
+                self._append_chromium_install_output,
+                f"Error during installation: {exc}",
+            )
+            success = False
+        self._dispatch_to_ui(self._finish_chromium_install_popup, success)
+        return success
+
+    def _ensure_chromium_available(self) -> bool:
+        """
+        Check for Chromium; if missing, ask the user and install.
+        Must be called from a background thread.
+        Returns True if Chromium is (now) available.
+        """
+        if self._is_chromium_installed():
+            return True
+
+        should_install = bool(self._call_on_ui_thread(self._ask_install_chromium))
+        if not should_install:
+            return False
+
+        success = self._install_chromium_with_progress()
+        if success:
+            # Small pause so the user can read the success message
+            time.sleep(1.5)
+        self._dispatch_to_ui(self._close_chromium_install_popup)
+        return success and self._is_chromium_installed()
+
     def _ask_oak_upgrade_confirmation(self, instance_name: str, target_folder: Path) -> bool:
         return messagebox.askyesno(
             title="Oak Upgrade",
@@ -1005,6 +1172,13 @@ class InstancesDashboard(ctk.CTk):
                 )
 
             if sdk_jar is None:
+                if not self._ensure_chromium_available():
+                    self._dispatch_to_ui(
+                        self._set_detail_hint_text,
+                        "Download canceled: Playwright Chromium not available.",
+                    )
+                    return
+
                 self._dispatch_to_ui(
                     self._set_detail_hint_text,
                     f"Downloading SDK for {instance_name}...",
