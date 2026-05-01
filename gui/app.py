@@ -1054,7 +1054,11 @@ class InstancesDashboard(ctk.CTk):
             # Small pause so the user can read the success message
             time.sleep(1.5)
             self._dispatch_to_ui(self._close_chromium_install_popup)
-            return self._is_chromium_installed()
+            # Some environments (especially frozen builds) can report
+            # inconsistent browser paths immediately after installation.
+            # Trust the installer exit code and let the real download flow
+            # surface any runtime Playwright error with details.
+            return True
 
         output_tail = "\n".join(self._chromium_install_last_output[-6:]).strip()
         if not output_tail:
