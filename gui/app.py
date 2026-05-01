@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import sys
@@ -964,11 +965,34 @@ class InstancesDashboard(ctk.CTk):
         """
         self._dispatch_to_ui(self._show_chromium_install_popup)
         try:
+            command: list[str]
+            env = os.environ.copy()
+
+            if getattr(sys, "frozen", False):
+                # In frozen builds, sys.executable points to this app binary.
+                # Use Playwright's bundled node+cli instead of `-m playwright`.
+                from playwright._impl._driver import (
+                    compute_driver_executable,
+                    get_driver_env,
+                )
+
+                driver_executable, driver_cli = compute_driver_executable()
+                command = [driver_executable, driver_cli, "install", "chromium"]
+                env = get_driver_env()
+            else:
+                command = [sys.executable, "-m", "playwright", "install", "chromium"]
+
+            self._dispatch_to_ui(
+                self._append_chromium_install_output,
+                f"Running: {' '.join(command)}",
+            )
+
             proc = subprocess.Popen(
-                [sys.executable, "-m", "playwright", "install", "chromium"],
+                command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                env=env,
             )
             for line in proc.stdout:  # type: ignore[union-attr]
                 self._dispatch_to_ui(self._append_chromium_install_output, line.rstrip())
