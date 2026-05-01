@@ -30,6 +30,12 @@ class InstancesDashboard(ctk.CTk):
         self._update_popup: ctk.CTkToplevel | None = None
         self._update_popup_status_label: ctk.CTkLabel | None = None
         self._update_popup_textbox: ctk.CTkTextbox | None = None
+        self._chromium_install_popup: ctk.CTkToplevel | None = None
+        self._chromium_install_status_label: ctk.CTkLabel | None = None
+        self._chromium_install_textbox: ctk.CTkTextbox | None = None
+        self._chromium_install_progress_bar: ctk.CTkProgressBar | None = None
+        self._chromium_install_close_button: ctk.CTkButton | None = None
+        self._chromium_install_last_output: list[str] = []
         self._detail_value_labels: list[ctk.CTkLabel] = []
         self._is_checking_aem = False
         self._is_updating_instance = False
@@ -903,10 +909,20 @@ class InstancesDashboard(ctk.CTk):
         progress_bar.grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 10))
         progress_bar.start()
 
+        close_button = ctk.CTkButton(
+            frame,
+            text="Close",
+            width=120,
+            state="disabled",
+            command=self._close_chromium_install_popup,
+        )
+        close_button.grid(row=3, column=0, sticky="e", padx=14, pady=(0, 14))
+
         self._chromium_install_popup = popup
         self._chromium_install_status_label = status_label
         self._chromium_install_textbox = textbox
         self._chromium_install_progress_bar = progress_bar
+        self._chromium_install_close_button = close_button
         self.update_idletasks()
 
     def _append_chromium_install_output(self, line: str) -> None:
@@ -942,6 +958,12 @@ class InstancesDashboard(ctk.CTk):
                 )
             except Exception:
                 pass
+        close_button = getattr(self, "_chromium_install_close_button", None)
+        if close_button is not None:
+            try:
+                close_button.configure(state="normal")
+            except Exception:
+                pass
         self.update_idletasks()
 
     def _close_chromium_install_popup(self) -> None:
@@ -956,6 +978,7 @@ class InstancesDashboard(ctk.CTk):
         self._chromium_install_status_label = None
         self._chromium_install_textbox = None
         self._chromium_install_progress_bar = None
+        self._chromium_install_close_button = None
 
     def _install_chromium_with_progress(self) -> bool:
         """
@@ -963,6 +986,7 @@ class InstancesDashboard(ctk.CTk):
         to the install popup.  Must be called from a background thread.
         Returns True on success.
         """
+        self._chromium_install_last_output = []
         self._dispatch_to_ui(self._show_chromium_install_popup)
         try:
             command: list[str]
@@ -995,10 +1019,15 @@ class InstancesDashboard(ctk.CTk):
                 env=env,
             )
             for line in proc.stdout:  # type: ignore[union-attr]
-                self._dispatch_to_ui(self._append_chromium_install_output, line.rstrip())
+                line_text = line.rstrip()
+                self._chromium_install_last_output.append(line_text)
+                if len(self._chromium_install_last_output) > 25:
+                    self._chromium_install_last_output = self._chromium_install_last_output[-25:]
+                self._dispatch_to_ui(self._append_chromium_install_output, line_text)
             proc.wait()
             success = proc.returncode == 0
         except Exception as exc:
+            self._chromium_install_last_output.append(f"Error during installation: {exc}")
             self._dispatch_to_ui(
                 self._append_chromium_install_output,
                 f"Error during installation: {exc}",
@@ -1024,8 +1053,24 @@ class InstancesDashboard(ctk.CTk):
         if success:
             # Small pause so the user can read the success message
             time.sleep(1.5)
-        self._dispatch_to_ui(self._close_chromium_install_popup)
-        return success and self._is_chromium_installed()
+            self._dispatch_to_ui(self._close_chromium_install_popup)
+            return self._is_chromium_installed()
+
+        output_tail = "\n".join(self._chromium_install_last_output[-6:]).strip()
+        if not output_tail:
+            output_tail = "No output captured from installer."
+        self._dispatch_to_ui(
+            messagebox.showerror,
+            "Playwright Chromium installation failed",
+            (
+                "Could not install Playwright Chromium automatically.\n\n"
+                "You can retry from the Update button, or install manually with:\n"
+                f"{sys.executable} -m playwright install chromium\n\n"
+                f"Last installer output:\n{output_tail}"
+            ),
+            parent=self,
+        )
+        return False
 
     def _ask_oak_upgrade_confirmation(self, instance_name: str, target_folder: Path) -> bool:
         return messagebox.askyesno(
