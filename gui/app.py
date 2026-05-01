@@ -1011,13 +1011,20 @@ class InstancesDashboard(ctk.CTk):
                 f"Running: {' '.join(command)}",
             )
 
-            proc = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                env=env,
-            )
+            popen_kwargs: dict[str, object] = {
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.STDOUT,
+                "text": True,
+                "env": env,
+            }
+            if os.name == "nt":
+                # Prevent a transient cmd window when launching installer from GUI app.
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                popen_kwargs["startupinfo"] = startupinfo
+                popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+            proc = subprocess.Popen(command, **popen_kwargs)
             for line in proc.stdout:  # type: ignore[union-attr]
                 line_text = line.rstrip()
                 self._chromium_install_last_output.append(line_text)
@@ -1026,6 +1033,10 @@ class InstancesDashboard(ctk.CTk):
                 self._dispatch_to_ui(self._append_chromium_install_output, line_text)
             proc.wait()
             success = proc.returncode == 0
+            if not success:
+                self._chromium_install_last_output.append(
+                    f"Installer exited with code {proc.returncode}"
+                )
         except Exception as exc:
             self._chromium_install_last_output.append(f"Error during installation: {exc}")
             self._dispatch_to_ui(
@@ -1453,9 +1464,10 @@ class InstancesDashboard(ctk.CTk):
         lowered = message.lower()
         if "playwright" in lowered and (
             "executable doesn't exist" in lowered
-            or "playwright install" in lowered
             or "browser is missing" in lowered
         ):
+            if "expected executable:" in lowered:
+                return message
             return (
                 "Playwright Chromium non installato. "
                 "Esegui: python -m playwright install chromium"

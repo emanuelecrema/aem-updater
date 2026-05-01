@@ -268,13 +268,6 @@ class UpdaterService:
         self._browser_profile_dir.mkdir(parents=True, exist_ok=True)
 
         with sync_playwright() as playwright:
-            executable_path = Path(playwright.chromium.executable_path)
-            if not executable_path.exists():
-                raise RuntimeError(
-                    "Playwright Chromium browser is not installed in this environment. "
-                    "Run: python -m playwright install chromium"
-                )
-
             try:
                 context = playwright.chromium.launch_persistent_context(
                     user_data_dir=str(self._browser_profile_dir),
@@ -285,9 +278,11 @@ class UpdaterService:
             except Exception as exc:
                 message = str(exc)
                 if "Executable doesn't exist" in message or "playwright install" in message.lower():
+                    executable_path = Path(playwright.chromium.executable_path)
                     raise RuntimeError(
                         "Playwright Chromium browser is missing. "
-                        "Run: python -m playwright install chromium"
+                        "Run: python -m playwright install chromium. "
+                        f"Expected executable: {executable_path}"
                     ) from exc
                 raise
             try:
