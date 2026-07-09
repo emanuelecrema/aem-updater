@@ -18,6 +18,9 @@ fi
 echo "==> Installing PyInstaller (if not already installed)..."
 pip install pyinstaller --quiet
 
+echo "==> Installing project dependencies..."
+pip install -r requirements.txt --quiet
+
 echo "==> Cleaning previous build..."
 rm -rf build/ dist/
 

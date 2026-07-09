@@ -813,7 +813,7 @@ class UpdaterService:
         pid: int,
         host: str = "127.0.0.1",
         port: int = 4502,
-        timeout_seconds: int = 300,
+        timeout_seconds: int = 600,
         poll_interval_seconds: int = 2,
         status_callback: Optional[Callable[[str, str], None]] = None,
     ) -> bool:
