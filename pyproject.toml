@@ -1,0 +1,16 @@
+[project]
+name = "aem-updater"
+description = "Desktop tool that keeps local AEM as a Cloud Service SDK instances up to date."
+requires-python = ">=3.10"
+dynamic = ["version"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]

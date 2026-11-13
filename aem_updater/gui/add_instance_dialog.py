@@ -1,0 +1,112 @@
+"""Dialog to register a new AEM instance (quickstart jar or instance folder)."""
+
+from __future__ import annotations
+
+import tkinter as tk
+from collections.abc import Callable
+from pathlib import Path
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
+
+from aem_updater.core.instance import AemInstance
+from aem_updater.gui.theme import SECONDARY_BUTTON
+
+
+class AddInstanceDialog(ctk.CTkToplevel):
+    def __init__(self, master: tk.Misc, on_add: Callable[[AemInstance], None]) -> None:
+        super().__init__(master)
+        self._on_add = on_add
+        self._name_var = tk.StringVar()
+        self._path_var = tk.StringVar()
+
+        self.title("Add AEM Instance")
+        self.geometry("700x250")
+        self.resizable(False, False)
+        self.transient(master)
+        self._build()
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.bind("<Return>", lambda _event: self._submit())
+        self.bind("<Escape>", lambda _event: self.destroy())
+        # CTkToplevel finishes its own setup asynchronously (notably on Windows):
+        # grab the focus only once the window is actually mapped.
+        self.after(100, self._activate)
+
+    def _build(self) -> None:
+        frame = ctk.CTkFrame(self, corner_radius=14)
+        frame.pack(fill="both", expand=True, padx=14, pady=14)
+        frame.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(frame, text="Add a new instance", font=ctk.CTkFont(size=18, weight="bold")).grid(
+            row=0, column=0, columnspan=4, sticky="w", padx=14, pady=(14, 10)
+        )
+
+        ctk.CTkLabel(frame, text="Name (optional)").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 6))
+        self._name_entry = ctk.CTkEntry(
+            frame, textvariable=self._name_var, placeholder_text="Example: local-author", width=420
+        )
+        self._name_entry.grid(row=1, column=1, columnspan=3, sticky="ew", padx=(0, 14), pady=(0, 6))
+
+        ctk.CTkLabel(frame, text="Path").grid(row=2, column=0, sticky="w", padx=14, pady=(0, 6))
+        ctk.CTkEntry(
+            frame,
+            textvariable=self._path_var,
+            placeholder_text="Select a quickstart .jar or an instance folder",
+        ).grid(row=2, column=1, columnspan=3, sticky="ew", padx=(0, 14), pady=(0, 6))
+
+        ctk.CTkButton(frame, text="Browse JAR", command=self._browse_jar, width=110).grid(
+            row=3, column=1, sticky="w", padx=(0, 8), pady=(6, 0)
+        )
+        ctk.CTkButton(frame, text="Browse folder", command=self._browse_folder, width=120).grid(
+            row=3, column=2, sticky="w", pady=(6, 0)
+        )
+
+        ctk.CTkButton(frame, text="Add", command=self._submit, width=90).grid(
+            row=4, column=2, sticky="e", pady=(18, 14)
+        )
+        ctk.CTkButton(frame, text="Cancel", command=self.destroy, width=90, **SECONDARY_BUTTON).grid(
+            row=4, column=3, sticky="e", padx=(8, 14), pady=(18, 14)
+        )
+
+    def _activate(self) -> None:
+        if not self.winfo_exists():
+            return
+        try:
+            self.wait_visibility()
+            self.grab_set()
+        except tk.TclError:
+            pass  # not mapped yet (Windows): the dialog still works without a grab
+        self.focus_force()
+        self._name_entry.focus_set()
+
+    def _browse_jar(self) -> None:
+        selected = filedialog.askopenfilename(
+            parent=self,
+            title="Select AEM quickstart JAR",
+            filetypes=[("JAR files", "*.jar"), ("All files", "*.*")],
+        )
+        if selected:
+            self._path_var.set(selected)
+
+    def _browse_folder(self) -> None:
+        selected = filedialog.askdirectory(parent=self, title="Select AEM instance folder")
+        if selected:
+            self._path_var.set(selected)
+
+    def _submit(self) -> None:
+        raw_path = self._path_var.get().strip()
+        if not raw_path:
+            messagebox.showerror("Missing path", "Please select an instance path.", parent=self)
+            return
+
+        candidate = Path(raw_path).expanduser()
+        if not candidate.exists():
+            messagebox.showerror("Path not found", f"The path does not exist:\n{candidate}", parent=self)
+            return
+        if not (candidate.is_file() or candidate.is_dir()):
+            messagebox.showerror("Invalid path", "Select a file or a directory.", parent=self)
+            return
+
+        instance = AemInstance(path=str(candidate.resolve()), name=self._name_var.get().strip() or None)
+        self.destroy()
+        self._on_add(instance)

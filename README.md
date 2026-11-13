@@ -1,151 +1,130 @@
 # AEM Updater
 
-A modern desktop application to manage Adobe Experience Manager (AEM) instances and check for available updates.
+Desktop application that keeps local **AEM as a Cloud Service SDK** instances up to date.
 
-## Features
+- Dashboard of your local AEM instances with their version and update status
+- Checks Adobe release notes for the latest SDK version (feature train + maintenance release)
+- Downloads the SDK from Adobe Software Distribution (through a real browser session, so you can log in)
+- Prepares and initializes the new instance, migrates `/content` with **oak-upgrade**, carries over the
+  secrets configuration and swaps folders, keeping the old instance as a timestamped backup
 
-- **Graphical dashboard** to view all your AEM instances
-- **File menu** with `Add instance` and `Exit`
-- **Automatic version checking** for available AEM releases
-- **Download and update** instances directly from the interface
-- **Configuration management** via `instances.json` (GUI + JSON)
-- **Progress monitoring** with download progress bar
+## Download and run
 
-## Distribution (End Users)
-
-If you just want to run the application without setting up Python, download the pre-built standalone executable for your platform from the [Releases](../../releases) page:
+Get the executable for your OS from the [Releases](../../releases) page (or from the *Artifacts* of a
+[Build workflow](../../actions/workflows/build.yml) run) and start it — no Python required.
 
 | Platform | File |
 |----------|------|
-| Linux    | `aem-updater` |
-| Windows  | `aem-updater.exe` |
+| Windows  | `aem-updater-<version>-windows-x64.exe` |
+| Linux (Ubuntu 22.04+) | `aem-updater-<version>-linux-x64` (run `chmod +x` first) |
 
-No installation required — just download and run.
+Requirements on the machine:
 
-> **Note on the download/update feature**: the first time you use it, the application may prompt you to install the Playwright Chromium browser. Run the following command once to enable it:
-> ```bash
-> # Linux / macOS
-> python -m playwright install chromium
-> # Windows
-> python -m playwright install chromium
-> ```
-
----
-
-## Development Setup
-
-### Prerequisites
-
-- Python 3.8+
-- pip (Python package manager)
-
-### Installation
-
-1. Clone the repository
-2. Create a virtual environment and install dependencies:
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate      # Windows: venv\Scripts\activate.bat
-   pip install -r requirements.txt
-   ```
-
-### Running from Source
-
-```bash
-python main.py
-```
-
-### Building a Standalone Executable
-
-To produce a single executable for distribution, run the build script on the **target platform**:
-
-```bash
-# Linux / macOS
-./build.sh
-
-# Windows
-build.bat
-```
-
-The output will be in the `dist/` folder (`aem-updater` on Linux, `aem-updater.exe` on Windows).
-
-> PyInstaller builds are platform-specific — you must build on the OS you want to target.
-
-## Configuration
-
-### Instances File (`instances.json`)
-
-The application reads and writes `instances.json` as a JSON array of instances.
-
-You can still edit the file manually, but you can now also add instances from the GUI via `File > Add instance`.
-
-Example:
-
-```json
-[
-    {
-        "path": "~/path/to/aem/instance/aem-sdk-quickstart.jar",
-        "name": "Development Instance"
-    },
-    {
-        "path": "~/path/to/another/aem/instance-folder"
-    }
-]
-```
-
-Notes:
-
-- `path` can be either a quickstart `.jar` file or an instance folder.
-- `name` is optional.
-
-### Environment Variables
-
-You can customize the application behavior using environment variables:
-
-- `AEM_RELEASE_NOTES_URL`: URL for the release notes page
-- `AEM_MAINTENANCE_RELEASE_NOTES_URL`: URL for maintenance release notes
-- `AEM_SOFTWARE_DISTRIBUTION_URL`: Adobe Software Distribution URL
-
-## Project Structure
-
-```
-aem-updater/
-├── main.py                    # Application entry point
-├── config.py                  # Application configuration
-├── context.py                 # Application context
-├── gui/
-│   └── app.py                # GUI implementation (CustomTkinter)
-├── models/
-│   ├── instance.py           # AEM instance model
-│   └── release.py            # AEM release model
-├── services/
-│   ├── adobe_release_service.py    # Fetch release information
-│   ├── http_client.py              # HTTP client
-│   ├── local_instance_service.py   # Local instance management
-│   ├── parser_service.py           # HTML parsing
-│   └── updater_service.py          # Update logic
-├── storage/
-│   ├── file_state_repository.py    # State persistence
-│   └── instances_config_repository.py # Instance configuration
-└── utils/
-    └── logging_utils.py            # Logging utilities
-```
+- **Java** (the version required by the AEM SDK) on `PATH`, or `JAVA_HOME` set
+- On first update the app offers to install **Playwright Chromium** (~150 MB) automatically
 
 ## Usage
 
-1. **Add instances**: Use `File > Add instance` (or edit `instances.json` manually)
-2. **Load instances**: The application automatically loads instances on startup
-3. **Check updates**: Click "Check AEM" to verify available versions
-4. **Download and update**: Select an instance and run the update flow
-5. **Exit application**: Use `File > Exit`
+1. `File > Add instance...` (Ctrl+N): select the quickstart `.jar` or the instance folder
+2. The latest release is checked at startup (or with **Check AEM**)
+3. Select an instance marked *Up to date: No* and click **Update instance**
+4. Follow the update window: log in to Adobe in the browser if requested, then answer the questions
+   (stop the running instance on port 4502, run Oak Upgrade, copy secrets)
 
-## Dependencies
+At the end `<instance>` contains the new version and the previous one is kept as `<instance>_backup_<timestamp>`.
 
-- `requests>=2.32.0` - HTTP requests
-- `beautifulsoup4>=4.12.0` - HTML parsing
-- `playwright>=1.53.0` - Browser automation
-- `customtkinter>=5.2.2` - Modern GUI toolkit
+### Where data is stored
 
----
+| What | Windows | Linux |
+|------|---------|-------|
+| `instances.json`, `state.json`, `aem-updater.log` | `%APPDATA%\aem-updater` | `~/.config/aem-updater` |
+| SDK cache, browser profile, Chromium | `%LOCALAPPDATA%\aem-updater` | `~/.cache/aem-updater` |
 
-**Note**: Make sure you have the necessary permissions to modify the AEM instances installed on your system.
+`File > Open data folder` opens the first one. Files created by older versions in the working directory are
+copied there automatically on first start.
+
+`instances.json` can also be edited by hand:
+
+```json
+[
+    {"path": "~/aem/author/aem-sdk-quickstart.jar", "name": "Local author"},
+    {"path": "~/aem/publish"}
+]
+```
+
+### Environment variables
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `AEM_DATA_DIR` / `AEM_CACHE_DIR` | see table above | Base folders |
+| `AEM_INSTANCES_FILE`, `AEM_STATE_FILE`, `AEM_LOG_FILE` | inside `AEM_DATA_DIR` | Single files |
+| `AEM_LOG_LEVEL` | `INFO` | Log verbosity |
+| `AEM_PORT` / `AEM_DEBUG_PORT` | `4502` / `45022` | Ports used to initialize the new instance |
+| `AEM_STARTUP_TIMEOUT` / `AEM_SHUTDOWN_TIMEOUT` | `600` / `300` s | AEM start/stop timeouts |
+| `AEM_DOWNLOAD_TIMEOUT` / `AEM_PAGE_LOAD_TIMEOUT` | `300` / `600` s | SDK download and Adobe login timeouts |
+| `AEM_DOWNLOADS_DIR`, `AEM_SDK_CACHE_DIR`, `AEM_BROWSER_PROFILE_DIR`, `AEM_PLAYWRIGHT_BROWSERS_DIR` | | Override single folders |
+| `AEM_RELEASE_NOTES_URL`, `AEM_MAINTENANCE_RELEASE_NOTES_URL`, `AEM_SOFTWARE_DISTRIBUTION_URL` | Adobe URLs | Sources |
+
+## Building the executable
+
+PyInstaller cannot cross-compile, so each executable is built on its own OS. There are two easy ways.
+
+### 1. GitHub Actions (both platforms, no local setup)
+
+- **Actions > Build > Run workflow**: builds Windows and Linux; download them from the run's *Artifacts*.
+- **Tag a release**: `git tag v1.1.0 && git push origin v1.1.0` builds both and attaches them to a GitHub Release.
+
+### 2. Locally
+
+```bash
+./build.sh          # Linux  -> dist/aem-updater
+build.bat           # Windows (double-click works too) -> dist\aem-updater.exe
+python build.py     # same thing, any OS
+```
+
+The script creates an isolated virtualenv in `.build-venv/`, installs the dependencies, runs the tests and
+calls PyInstaller. A versioned copy (e.g. `dist/aem-updater-1.1.0-windows-x64.exe`) is ready to share.
+
+Prerequisites: Python 3.10+ (on Ubuntu also `sudo apt install python3-venv python3-tk`).
+From WSL you can build the Linux executable; for Windows use `build.bat` from Windows (on a copy of the
+repository on a Windows drive) or GitHub Actions.
+
+## Development
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+
+python main.py                     # or: python -m aem_updater
+pytest                             # tests
+ruff check . && ruff format .      # lint / format
+```
+
+### Project structure
+
+```
+aem_updater/
+├── app.py                  # Bootstrap: config, logging, GUI, fatal errors
+├── config.py               # Configuration (AEM_* environment variables)
+├── context.py              # Service wiring
+├── paths.py                # Data/cache/resource folders
+├── core/                   # Pure logic: versions, instance model, .properties files
+├── storage/                # instances.json / state.json (atomic writes)
+├── services/
+│   ├── release_service.py      # Latest release from Adobe release notes
+│   ├── version_checker.py      # Refreshes the "latest verified" version
+│   ├── local_instance_service.py
+│   ├── sdk_service.py          # SDK cache + download (Playwright)
+│   ├── playwright_env.py       # Chromium install/check
+│   ├── aem_process.py          # Start / readiness / stop of AEM
+│   ├── oak_upgrade.py          # Content migration
+│   ├── instance_files.py       # Prepare folder, secrets, swap
+│   ├── process_utils.py        # Java, ports, processes
+│   └── update_workflow.py      # The whole update, UI-independent
+├── gui/                    # CustomTkinter windows
+└── resources/              # oak-upgrade jar (bundled in the executable)
+tests/                      # pytest suite
+build.py                    # Executable build (used by build.sh / build.bat / CI)
+aem_updater.spec            # PyInstaller configuration
+```

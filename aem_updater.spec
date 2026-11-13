@@ -1,60 +1,38 @@
 # -*- mode: python ; coding: utf-8 -*-
-import os
-import sys
-from pathlib import Path
-
-# Find customtkinter data files
-import customtkinter
-ctk_path = Path(customtkinter.__file__).parent
-
-block_cipher = None
+# PyInstaller spec: single-file windowed executable -> dist/aem-updater[.exe]
+# Run it through build.py (python build.py) rather than calling PyInstaller directly.
+#
+# Playwright (Node.js driver) and CustomTkinter (themes) ship their own
+# PyInstaller hooks, so only our own resources need to be listed here.
 
 a = Analysis(
-    ['main.py'],
-    pathex=['.'],
+    ["main.py"],
+    pathex=[],
     binaries=[],
-    datas=[
-        # Include customtkinter assets (themes, images, fonts)
-        (str(ctk_path), 'customtkinter'),
-    ],
-    hiddenimports=[
-        'customtkinter',
-        'tkinter',
-        'tkinter.ttk',
-        'tkinter.filedialog',
-        'tkinter.messagebox',
-        'PIL',
-        'PIL._tkinter_finder',
-        'playwright',
-        'playwright.sync_api',
-    ],
+    datas=[("aem_updater/resources", "aem_updater/resources")],
+    hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
+    excludes=["PIL", "pytest", "ruff"],
     noarchive=False,
 )
 
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz,
     a.scripts,
     a.binaries,
-    a.zipfiles,
     a.datas,
     [],
-    name='aem-updater',
+    name="aem-updater",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    upx_exclude=[],
+    upx=False,  # UPX-packed executables are often flagged by antivirus software
     runtime_tmpdir=None,
-    console=False,   # No terminal window (GUI only)
+    console=False,  # GUI application: no terminal window on Windows
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

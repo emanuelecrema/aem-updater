@@ -7,10 +7,12 @@ __pycache__/
 .venv/
 venv/
 env/
+.build-venv/
 
 # Tooling and editor settings
 .vscode/
 .idea/
+.ruff_cache/
 
 # Test and coverage artifacts
 .pytest_cache/
@@ -23,7 +25,7 @@ build/
 dist/
 *.egg-info/
 
-# Local runtime/project state
+# Local runtime state (older versions stored these next to the app)
 state.json
 instances.json
 aem-updater.log
