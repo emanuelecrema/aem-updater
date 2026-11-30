@@ -3,13 +3,14 @@
 # Run it through build.py (python build.py) rather than calling PyInstaller directly.
 #
 # Playwright (Node.js driver) and CustomTkinter (themes) ship their own
-# PyInstaller hooks, so only our own resources need to be listed here.
+# PyInstaller hooks. The oak-upgrade jar is not bundled: it is downloaded from
+# Maven Central at runtime (see aem_updater/services/oak_upgrade_jar.py).
 
 a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
-    datas=[("aem_updater/resources", "aem_updater/resources")],
+    datas=[],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

@@ -22,6 +22,7 @@ from aem_updater.core.version import AemVersion
 from aem_updater.services import instance_files
 from aem_updater.services.aem_process import AemProcess
 from aem_updater.services.oak_upgrade import run_oak_upgrade
+from aem_updater.services.oak_upgrade_jar import OakUpgradeJarProvider
 from aem_updater.services.playwright_env import PlaywrightEnvironment
 from aem_updater.services.process_utils import free_port, is_port_open
 from aem_updater.services.sdk_service import SdkCache, SdkDownloader
@@ -59,12 +60,14 @@ class UpdateWorkflow:
         sdk_cache: SdkCache,
         sdk_downloader: SdkDownloader,
         playwright_env: PlaywrightEnvironment,
+        oak_upgrade_jar_provider: OakUpgradeJarProvider,
     ) -> None:
         self._config = config
         self._state = state_repository
         self._sdk_cache = sdk_cache
         self._sdk_downloader = sdk_downloader
         self._playwright_env = playwright_env
+        self._oak_upgrade_jar_provider = oak_upgrade_jar_provider
 
     def run(self, instance: AemInstance, version: AemVersion, listener: UpdateListener) -> UpdateResult:
         name = instance.display_name
@@ -103,8 +106,11 @@ class UpdateWorkflow:
         )
         oak_upgraded = listener.confirm("Oak Upgrade", oak_question)
         if oak_upgraded:
+            listener.on_stage("Checking for the latest oak-upgrade version...")
+            oak_jar = self._oak_upgrade_jar_provider.get_jar(listener.on_download_progress, listener.on_stage)
+            listener.on_event("INFO", f"Using {oak_jar.name}")
             listener.on_stage("Migrating content with Oak Upgrade...")
-            run_oak_upgrade(instance.instance_dir, target_dir, lambda line: listener.on_event("INFO", line))
+            run_oak_upgrade(oak_jar, instance.instance_dir, target_dir, lambda line: listener.on_event("INFO", line))
 
         secrets_copied = self._transfer_secrets(instance, target_dir, listener)
 

@@ -38,7 +38,7 @@ At the end `<instance>` contains the new version and the previous one is kept as
 | What | Windows | Linux |
 |------|---------|-------|
 | `instances.json`, `state.json`, `aem-updater.log` | `%APPDATA%\aem-updater` | `~/.config/aem-updater` |
-| SDK cache, browser profile, Chromium | `%LOCALAPPDATA%\aem-updater` | `~/.cache/aem-updater` |
+| SDK cache, oak-upgrade jar, browser profile, Chromium | `%LOCALAPPDATA%\aem-updater` | `~/.cache/aem-updater` |
 
 `File > Open data folder` opens the first one. Files created by older versions in the working directory are
 copied there automatically on first start.
@@ -64,6 +64,13 @@ copied there automatically on first start.
 | `AEM_DOWNLOAD_TIMEOUT` / `AEM_PAGE_LOAD_TIMEOUT` | `300` / `600` s | SDK download and Adobe login timeouts |
 | `AEM_DOWNLOADS_DIR`, `AEM_SDK_CACHE_DIR`, `AEM_BROWSER_PROFILE_DIR`, `AEM_PLAYWRIGHT_BROWSERS_DIR` | | Override single folders |
 | `AEM_RELEASE_NOTES_URL`, `AEM_MAINTENANCE_RELEASE_NOTES_URL`, `AEM_SOFTWARE_DISTRIBUTION_URL` | Adobe URLs | Sources |
+| `AEM_MAVEN_REPOSITORY_URL` | `https://repo1.maven.org/maven2` | Maven repository the oak-upgrade jar is downloaded from |
+| `AEM_OAK_UPGRADE_VERSION` | latest release | Pin a specific oak-upgrade version (e.g. `1.92.0`) |
+| `AEM_OAK_UPGRADE_CACHE_DIR` | `<AEM_CACHE_DIR>/oak-upgrade` | oak-upgrade jar cache |
+
+The oak-upgrade jar is not bundled in the executable. When Oak Upgrade is chosen during an update, the latest
+release is looked up on Maven Central, downloaded if it is not cached yet (checksum verified), and older cached
+versions are deleted. Without network access the cached jar is used. Oak 2.x requires Java 17 or later.
 
 ## Building the executable
 
@@ -108,7 +115,7 @@ aem_updater/
 ├── app.py                  # Bootstrap: config, logging, GUI, fatal errors
 ├── config.py               # Configuration (AEM_* environment variables)
 ├── context.py              # Service wiring
-├── paths.py                # Data/cache/resource folders
+├── paths.py                # Data/cache folders
 ├── core/                   # Pure logic: versions, instance model, .properties files
 ├── storage/                # instances.json / state.json (atomic writes)
 ├── services/
@@ -119,11 +126,11 @@ aem_updater/
 │   ├── playwright_env.py       # Chromium install/check
 │   ├── aem_process.py          # Start / readiness / stop of AEM
 │   ├── oak_upgrade.py          # Content migration
+│   ├── oak_upgrade_jar.py      # oak-upgrade jar download from Maven + cache
 │   ├── instance_files.py       # Prepare folder, secrets, swap
 │   ├── process_utils.py        # Java, ports, processes
 │   └── update_workflow.py      # The whole update, UI-independent
-├── gui/                    # CustomTkinter windows
-└── resources/              # oak-upgrade jar (bundled in the executable)
+└── gui/                    # CustomTkinter windows
 tests/                      # pytest suite
 build.py                    # Executable build (used by build.sh / build.bat / CI)
 aem_updater.spec            # PyInstaller configuration
