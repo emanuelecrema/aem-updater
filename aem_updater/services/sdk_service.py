@@ -155,16 +155,21 @@ class SdkDownloader:
                 page = context.new_page()
                 page.set_default_navigation_timeout(self._page_load_timeout_ms)
                 download_url = self._resolve_download_url(page, version)
-                artifact = self._cache.directory / (Path(urlparse(download_url).path).name or f"aem-sdk-{version}.zip")
-                if artifact.exists():
-                    logger.info("SDK already in cache: %s", artifact)
-                else:
-                    self._download_to(context, page, download_url, artifact, progress)
-                jar = self._cache.materialize(artifact, version)
-                logger.info("SDK ready: %s", jar)
-                return jar
+                session = _BrowserSession.capture(context, page, download_url)
             finally:
+                # Close the window as soon as the URL is known, so the user is not
+                # left looking at the portal while the download runs in the background.
                 context.close()
+            logger.info("Download URL resolved, browser closed")
+
+            artifact = self._cache.directory / (Path(urlparse(download_url).path).name or f"aem-sdk-{version}.zip")
+            if artifact.exists():
+                logger.info("SDK already in cache: %s", artifact)
+            else:
+                self._download_to(playwright, session, download_url, artifact, progress)
+        jar = self._cache.materialize(artifact, version)
+        logger.info("SDK ready: %s", jar)
+        return jar
 
     def _launch_browser(self, playwright):
         try:
@@ -232,35 +237,37 @@ class SdkDownloader:
             return href
         return f"{DOWNLOADS_HOST}/{href.lstrip('/')}"
 
-    def _download_to(self, context, page, url: str, target: Path, progress) -> None:
+    def _download_to(self, playwright, session: _BrowserSession, url: str, target: Path, progress) -> None:
         """Download to ``<target>.part`` and rename on success, so the cache never
         contains a truncated artifact."""
         partial = target.with_name(target.name + PARTIAL_SUFFIX)
         logger.info("Downloading %s", url)
         try:
-            self._stream_download(context, page, url, partial, progress)
+            self._stream_download(session, url, partial, progress)
         except Exception as exc:
-            logger.warning("Streaming download failed (%s); retrying through the browser", exc)
-            response = context.request.get(url, timeout=self._download_timeout_seconds * 1000)
-            if not response.ok:
-                partial.unlink(missing_ok=True)
-                raise RuntimeError(f"Download failed with HTTP status {response.status}.") from exc
-            partial.write_bytes(response.body())
+            logger.warning("Streaming download failed (%s); retrying with the browser session", exc)
+            request_context = playwright.request.new_context(
+                storage_state=session.storage_state,
+                user_agent=session.user_agent,
+            )
+            try:
+                response = request_context.get(url, timeout=self._download_timeout_seconds * 1000)
+                if not response.ok:
+                    partial.unlink(missing_ok=True)
+                    raise RuntimeError(f"Download failed with HTTP status {response.status}.") from exc
+                partial.write_bytes(response.body())
+            finally:
+                request_context.dispose()
         os.replace(partial, target)
         logger.info("Downloaded %s (%.1f MB)", target.name, target.stat().st_size / 1024 / 1024)
 
-    def _stream_download(self, context, page, url: str, out_path: Path, progress) -> None:
+    def _stream_download(self, session: _BrowserSession, url: str, out_path: Path, progress) -> None:
         """Plain HTTP download that reuses the browser cookies, reporting progress."""
-        cookie_header = "; ".join(
-            f"{cookie['name']}={cookie['value']}"
-            for cookie in context.cookies(url)
-            if cookie.get("name") and cookie.get("value")
-        )
-        headers = {"Cookie": cookie_header} if cookie_header else {}
-        try:
-            headers["User-Agent"] = page.evaluate("() => navigator.userAgent")
-        except Exception:
-            pass
+        headers = {}
+        if session.cookie_header:
+            headers["Cookie"] = session.cookie_header
+        if session.user_agent:
+            headers["User-Agent"] = session.user_agent
 
         request = Request(url, headers=headers, method="GET")
         with urlopen(request, timeout=self._download_timeout_seconds) as response:
@@ -279,3 +286,25 @@ class SdkDownloader:
                 progress(downloaded, total or downloaded)
         if total and downloaded < total:
             raise RuntimeError(f"Download incomplete: {downloaded} of {total} bytes.")
+
+
+class _BrowserSession:
+    """Authentication state copied from the browser before it is closed."""
+
+    def __init__(self, cookie_header: str, user_agent: str | None, storage_state: dict) -> None:
+        self.cookie_header = cookie_header
+        self.user_agent = user_agent
+        self.storage_state = storage_state
+
+    @classmethod
+    def capture(cls, context, page, url: str) -> _BrowserSession:
+        cookie_header = "; ".join(
+            f"{cookie['name']}={cookie['value']}"
+            for cookie in context.cookies(url)
+            if cookie.get("name") and cookie.get("value")
+        )
+        try:
+            user_agent = page.evaluate("() => navigator.userAgent")
+        except Exception:
+            user_agent = None
+        return cls(cookie_header, user_agent, context.storage_state())
