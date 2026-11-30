@@ -145,8 +145,15 @@ class MainWindow(ctk.CTk):
         self._tree.configure(yscrollcommand=y_scrollbar.set, xscrollcommand=x_scrollbar.set)
 
     def _build_details(self, container: ctk.CTkFrame) -> None:
-        details = ctk.CTkScrollableFrame(container, corner_radius=16)
-        details.grid(row=0, column=1, sticky="nsew", padx=(8, 14), pady=14)
+        # Scrollable content on top, action button pinned below it so it stays
+        # visible whatever the window height.
+        panel = ctk.CTkFrame(container, corner_radius=16)
+        panel.grid(row=0, column=1, sticky="nsew", padx=(8, 14), pady=14)
+        panel.grid_columnconfigure(0, weight=1)
+        panel.grid_rowconfigure(0, weight=1)
+
+        details = ctk.CTkScrollableFrame(panel, corner_radius=0, fg_color="transparent")
+        details.grid(row=0, column=0, sticky="nsew", padx=4, pady=(4, 0))
         details.grid_columnconfigure(0, weight=1)
         self._details_frame = details
 
@@ -168,14 +175,14 @@ class MainWindow(ctk.CTk):
         self._hint = ctk.CTkTextbox(
             details, wrap="word", height=96, fg_color=("#f8fafc", "#1f2937"), text_color=MUTED_TEXT
         )
-        self._hint.grid(row=row, column=0, sticky="nsew", padx=18, pady=(16, 18))
+        self._hint.grid(row=row, column=0, sticky="ew", padx=18, pady=(16, 12))
         self._set_hint("Select a row to inspect the configured instance.")
 
-        self._update_button = ctk.CTkButton(
-            details, text="Update instance", command=self._start_update, state="disabled"
-        )
-        self._update_button.grid(row=row + 1, column=0, sticky="w", padx=18, pady=(0, 18))
-        details.bind("<Configure>", self._on_details_resize)
+        self._update_button = ctk.CTkButton(panel, text="Update instance", command=self._start_update, state="disabled")
+        self._update_button.grid(row=1, column=0, sticky="w", padx=22, pady=(10, 18))
+        # add="+": CTkScrollableFrame uses its own <Configure> binding to update the
+        # scroll region; replacing it leaves the bottom of the content unreachable.
+        details.bind("<Configure>", self._on_details_resize, add="+")
 
     # ------------------------------------------------------------------
     # Instances table
