@@ -57,10 +57,6 @@ def self_check() -> int:
 
         checks.append(f"Tk {tkinter.TkVersion}")
 
-        from aem_updater.services.oak_upgrade import find_oak_upgrade_jar
-
-        checks.append(f"oak-upgrade: {find_oak_upgrade_jar().name}")
-
         from playwright._impl._driver import compute_driver_executable
 
         node, cli = compute_driver_executable()

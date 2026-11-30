@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from aem_updater.config import Config
 from aem_updater.services.http_client import HttpClient
 from aem_updater.services.local_instance_service import LocalInstanceService
+from aem_updater.services.oak_upgrade_jar import OakUpgradeJarProvider
 from aem_updater.services.playwright_env import PlaywrightEnvironment
 from aem_updater.services.release_service import AdobeReleaseService
 from aem_updater.services.sdk_service import SdkCache, SdkDownloader
@@ -46,6 +47,14 @@ def build_app_context(config: Config) -> AppContext:
         page_load_timeout_seconds=config.page_load_timeout_seconds,
     )
 
+    oak_upgrade_jar_provider = OakUpgradeJarProvider(
+        cache_dir=config.oak_upgrade_cache_dir,
+        repository_url=config.maven_repository_url,
+        timeout_seconds=config.http_timeout_seconds,
+        user_agent=config.user_agent,
+        pinned_version=config.oak_upgrade_version,
+    )
+
     return AppContext(
         config=config,
         state_repository=state_repository,
@@ -58,5 +67,6 @@ def build_app_context(config: Config) -> AppContext:
             sdk_cache=sdk_cache,
             sdk_downloader=sdk_downloader,
             playwright_env=playwright_env,
+            oak_upgrade_jar_provider=oak_upgrade_jar_provider,
         ),
     )

@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 _ADOBE_DOCS = "https://experienceleague.adobe.com/en/docs/experience-manager-cloud-service"
 DEFAULT_RELEASE_NOTES_URL = f"{_ADOBE_DOCS}/content/release-notes/release-notes/release-notes-current"
 DEFAULT_MAINTENANCE_NOTES_URL = f"{_ADOBE_DOCS}/content/release-notes/maintenance/latest"
+DEFAULT_MAVEN_REPOSITORY_URL = "https://repo1.maven.org/maven2"
 DEFAULT_SOFTWARE_DISTRIBUTION_URL = (
     "https://experience.adobe.com/#/downloads/content/software-distribution/en/aemcloud.html"
 )
@@ -44,6 +45,11 @@ class Config:
     playwright_browsers_dir: Path
     download_timeout_seconds: int
     page_load_timeout_seconds: int
+
+    # oak-upgrade (content migration), downloaded from Maven
+    maven_repository_url: str
+    oak_upgrade_cache_dir: Path
+    oak_upgrade_version: str | None
 
     # Local AEM process used to initialise the new instance
     aem_port: int
@@ -79,6 +85,9 @@ def load_config() -> Config:
         ),
         download_timeout_seconds=max(_env_int("AEM_DOWNLOAD_TIMEOUT", 300), 30),
         page_load_timeout_seconds=max(_env_int("AEM_PAGE_LOAD_TIMEOUT", 600), 10),
+        maven_repository_url=os.environ.get("AEM_MAVEN_REPOSITORY_URL", DEFAULT_MAVEN_REPOSITORY_URL),
+        oak_upgrade_cache_dir=_env_path("AEM_OAK_UPGRADE_CACHE_DIR", cache_dir / "oak-upgrade"),
+        oak_upgrade_version=os.environ.get("AEM_OAK_UPGRADE_VERSION", "").strip() or None,
         aem_port=_env_int("AEM_PORT", 4502),
         aem_debug_port=_env_int("AEM_DEBUG_PORT", 45022),
         aem_startup_timeout_seconds=max(_env_int("AEM_STARTUP_TIMEOUT", 600), 30),

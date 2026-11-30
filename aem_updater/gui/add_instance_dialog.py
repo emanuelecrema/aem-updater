@@ -80,8 +80,8 @@ class AddInstanceDialog(ctk.CTkToplevel):
         self._name_entry.focus_set()
 
     def _browse_jar(self) -> None:
-        selected = filedialog.askopenfilename(
-            parent=self,
+        selected = self._run_native_dialog(
+            filedialog.askopenfilename,
             title="Select AEM quickstart JAR",
             filetypes=[("JAR files", "*.jar"), ("All files", "*.*")],
         )
@@ -89,22 +89,52 @@ class AddInstanceDialog(ctk.CTkToplevel):
             self._path_var.set(selected)
 
     def _browse_folder(self) -> None:
-        selected = filedialog.askdirectory(parent=self, title="Select AEM instance folder")
+        selected = self._run_native_dialog(filedialog.askdirectory, title="Select AEM instance folder")
         if selected:
             self._path_var.set(selected)
+
+    def _run_native_dialog(self, dialog: Callable[..., str], **options) -> str:
+        """Open a native (file/message) dialog without losing this window.
+
+        While this dialog holds a grab, a native dialog may open behind it, and
+        when it closes the focus can go back to the main window, sending this
+        dialog to the background. Release the grab while the native dialog is
+        open, then bring this window back to the front.
+        """
+        try:
+            self.grab_release()
+        except tk.TclError:
+            pass
+        try:
+            return dialog(parent=self, **options)
+        finally:
+            if self.winfo_exists():
+                self._bring_to_front()
+
+    def _bring_to_front(self) -> None:
+        self.lift()
+        self.focus_force()
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
 
     def _submit(self) -> None:
         raw_path = self._path_var.get().strip()
         if not raw_path:
-            messagebox.showerror("Missing path", "Please select an instance path.", parent=self)
+            self._run_native_dialog(
+                messagebox.showerror, title="Missing path", message="Please select an instance path."
+            )
             return
 
         candidate = Path(raw_path).expanduser()
         if not candidate.exists():
-            messagebox.showerror("Path not found", f"The path does not exist:\n{candidate}", parent=self)
+            self._run_native_dialog(
+                messagebox.showerror, title="Path not found", message=f"The path does not exist:\n{candidate}"
+            )
             return
         if not (candidate.is_file() or candidate.is_dir()):
-            messagebox.showerror("Invalid path", "Select a file or a directory.", parent=self)
+            self._run_native_dialog(messagebox.showerror, title="Invalid path", message="Select a file or a directory.")
             return
 
         instance = AemInstance(path=str(candidate.resolve()), name=self._name_var.get().strip() or None)

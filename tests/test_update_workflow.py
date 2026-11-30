@@ -67,6 +67,14 @@ class FailingDownloader:
         raise AssertionError("the SDK must come from the cache")
 
 
+class FakeOakJarProvider:
+    def __init__(self, jar: Path) -> None:
+        self.jar = jar
+
+    def get_jar(self, progress=None, status=None) -> Path:
+        return self.jar
+
+
 @pytest.fixture
 def workflow(tmp_path: Path, monkeypatch) -> tuple[UpdateWorkflow, StateRepository]:
     cache_dir = tmp_path / "cache"
@@ -81,7 +89,7 @@ def workflow(tmp_path: Path, monkeypatch) -> tuple[UpdateWorkflow, StateReposito
     monkeypatch.setattr(workflow_module, "AemProcess", FakeAemProcess)
     monkeypatch.setattr(workflow_module, "is_port_open", lambda port: False)
     oak_calls: list[tuple[Path, Path]] = []
-    monkeypatch.setattr(workflow_module, "run_oak_upgrade", lambda src, dst, out: oak_calls.append((src, dst)))
+    monkeypatch.setattr(workflow_module, "run_oak_upgrade", lambda jar, src, dst, out: oak_calls.append((src, dst)))
 
     monkeypatch.setenv("AEM_DATA_DIR", str(tmp_path / "data"))
     wf = UpdateWorkflow(
@@ -90,6 +98,7 @@ def workflow(tmp_path: Path, monkeypatch) -> tuple[UpdateWorkflow, StateReposito
         sdk_cache=SdkCache(cache_dir),
         sdk_downloader=FailingDownloader(),
         playwright_env=FakePlaywright(installed=False),
+        oak_upgrade_jar_provider=FakeOakJarProvider(tmp_path / "oak-upgrade-2.8.0.jar"),
     )
     wf.oak_calls = oak_calls  # type: ignore[attr-defined]
     return wf, state

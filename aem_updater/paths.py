@@ -8,10 +8,6 @@ from pathlib import Path
 
 from aem_updater import APP_NAME
 
-# PyInstaller sets ``__file__`` inside its extraction folder, so this works for
-# both source checkouts and frozen executables (see aem_updater.spec "datas").
-RESOURCES_DIR = Path(__file__).resolve().parent / "resources"
-
 
 def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))

@@ -7,7 +7,6 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from aem_updater.paths import RESOURCES_DIR
 from aem_updater.services.process_utils import find_java, hidden_window_kwargs
 
 logger = logging.getLogger(__name__)
@@ -19,14 +18,8 @@ class OakUpgradeError(RuntimeError):
     pass
 
 
-def find_oak_upgrade_jar() -> Path:
-    jars = sorted(RESOURCES_DIR.glob("oak-upgrade-*.jar"))
-    if not jars:
-        raise FileNotFoundError(f"oak-upgrade jar not found in {RESOURCES_DIR}")
-    return jars[-1]
-
-
 def run_oak_upgrade(
+    oak_upgrade_jar: Path,
     source_instance_dir: Path,
     target_instance_dir: Path,
     on_output: Callable[[str], None],
@@ -49,7 +42,7 @@ def run_oak_upgrade(
     command = [
         find_java(),
         "-jar",
-        str(find_oak_upgrade_jar()),
+        str(oak_upgrade_jar),
         str(source_repo),
         str(target_repo),
         "--copy-binaries",
@@ -59,7 +52,7 @@ def run_oak_upgrade(
         "--copy-orphaned-versions=false",
         "--include-paths=/content",
     ]
-    logger.info("Running oak-upgrade: %s -> %s", source_repo, target_repo)
+    logger.info("Running %s: %s -> %s", oak_upgrade_jar.name, source_repo, target_repo)
 
     process = subprocess.Popen(
         command,
